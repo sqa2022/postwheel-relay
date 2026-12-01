@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#1b3040"><title>Postwheel Relay</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#182c3a;color:#fff4d8;font:16px/1.4 'DM Sans','Segoe UI',sans-serif}main{max-width:1040px;margin:auto;padding:clamp(16px,3vw,44px)}.brand{display:flex;gap:10px;align-items:center}.mark{width:31px;height:23px;border:2px solid #ffc36c;position:relative;border-radius:2px;overflow:hidden}.mark:before{content:'';position:absolute;width:17px;height:17px;transform:rotate(45deg);border:2px solid #ffc36c;left:4.5px;top:-10px}h1{font:700 clamp(34px,5vw,62px)/1.04 'Barlow Condensed','Arial Narrow',sans-serif;letter-spacing:-.045em;margin:5px 0 12px}.layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(270px,.95fr);gap:clamp(20px,5vw,58px);align-items:center}.dialbox{position:relative;max-width:465px;width:100%;margin:auto}canvas{display:block;width:100%;height:auto;border-radius:10px}.route-number{font-size:13px;font-weight:700;letter-spacing:.13em;color:#ffbd66;text-transform:uppercase}.route-name{font:700 clamp(27px,4vw,45px)/1.1 'Barlow Condensed','Arial Narrow',sans-serif;margin:3px 0 9px}.instructions{margin:0 0 18px;max-width:48ch;color:#d9e4de}.meter{font:700 14px/1.4 'Barlow','Segoe UI',sans-serif}.strip{display:flex;gap:6px;margin:7px 0 14px}.box{width:27px;height:17px;border:1px solid #93a6a9;border-radius:2px;background:#243d4d}.box.now{outline:2px solid #fff2ce;outline-offset:2px}.box.hit{background:#72ddba}.box.perfect{background:#ffc36c}.stats{display:flex;flex-wrap:wrap;gap:5px 18px;color:#c4d6d5;font-size:14px;margin-bottom:12px}.stats strong{color:#f8f1d7}.action{background:#ffbe68;color:#172d3b;border:1px solid #ffd590;border-bottom:4px solid #ba7933;border-radius:6px;font:700 18px/1.2 inherit;font-family:inherit;font-size:18px;font-weight:700;min-height:49px;padding:10px 16px;cursor:pointer;min-width:70%}.action:active{transform:translateY(1px)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #83e8cb;outline-offset:3px}.feedback{margin:10px 0 14px;min-height:2.65em;color:#ffe3ad;font-weight:600}.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid #49606c;padding-top:13px}.tools button,.tools select{background:#1c3546;color:#fbefd4;border:1px solid #738792;border-radius:4px;font:inherit;font-size:14px;padding:5px 7px;min-height:36px}.assist{display:inline-flex;align-items:center;gap:4px;font-size:14px;min-height:36px}.routefoot{margin:8px 0;color:#b4c9cb;font-size:13px}button:disabled{opacity:.55;cursor:default}@media(max-width:630px){main{padding:14px 17px}.layout{grid-template-columns:1fr;gap:13px}.dialbox{max-width:272px}h1{margin:0 0 8px}.instructions{font-size:15px;margin-bottom:12px}.route-name{font-size:28px}.action{width:100%}.feedback{margin:8px 0;min-height:1.4em}.route-number{font-size:11px}.strip{margin-bottom:9px}}
+</style></head><body><main><div class="brand"><span class="mark" aria-hidden="true"></span><h1>Postwheel Relay</h1></div><div class="layout"><div class="dialbox"><canvas id="wheel" width="560" height="560" role="img" aria-label="Sorting wheel. The yellow hand rotates through a striped mint delivery slot.">The sorting wheel uses the Canvas 2D API.</canvas></div><section aria-label="Dispatcher controls"><div class="route-number" id="routeid"></div><h2 class="route-name" id="routename"></h2><p class="instructions">Press <b>Space</b> or tap <b>Stamp</b> as the hand crosses the striped slot. A centered stamp earns 3 points. Three misses send the route back.</p><div class="meter" id="meter"></div><div class="strip" id="strip" aria-hidden="true"></div><div class="stats"><span>Postage <strong id="points"></strong></span><span>Misses <strong id="misses"></strong></span></div><button type="button" class="action" id="action">Start route</button><p class="feedback" id="feedback" role="status"></p><div class="tools"><select aria-label="Route" id="route"></select><button type="button" id="pause" disabled>Pause</button><button type="button" id="retry">Restart</button><label class="assist"><input type="checkbox" id="practice">Slower practice</label></div><p class="routefoot" id="record"></p></section></div></main>
+<script>(function (root) {
+  const names = ['Market Street', 'Canal Bridge', 'North Arcade', 'The Viaduct', 'Rain Gardens', 'Cliff Post', 'Night Exchange', 'Last Collection'];
+  const addresses = [[2,8,5],[10,4,7],[4,9,2,6],[8,1,5,10],[2,7,11,5,8],[6,1,9,4,11],[10,3,7,11,2,6],[5,9,1,7,4,11]];
+  const routes = addresses.map((sequence, route) => ({
+    name: names[route],
+    gates: sequence.map((mark, i) => ({
+      center: mark / 12,
+      half: .083 - route * .004 - (i % 3) * .003,
+      velocity: (.165 + .019 * route + .012 * (i % 3)) * ((route + i) % 3 === 1 ? -1 : 1),
+      start: ((mark + 5 + (i % 3)) % 12) / 12,
+    })),
+  }));
+
+  const wrap = turns => ((turns % 1) + 1) % 1;
+  const separation = (left, right) => Math.abs(wrap(left - right + .5) - .5);
+  const heading = (gate, time, practice) => wrap(gate.start + time * gate.velocity * (practice ? .64 : 1));
+
+  function stamp(gate, angle) {
+    const ratio = separation(gate.center, angle) / gate.half;
+    if (ratio > 1 + 1e-10) return 0;
+    return ratio <= .34 + 1e-10 ? 3 : 1;
+  }
+
+  function start(routeIndex, practice = false) {
+    return { routeIndex, practice, current: 0, strikes: 0, points: 0, perfect: 0, stamps: [], state: 'running' };
+  }
+
+  function send(run, angle) {
+    if (run.state !== 'running') return { run, result: 'idle' };
+    const route = routes[run.routeIndex];
+    const points = stamp(route.gates[run.current], angle);
+    if (points === 0) {
+      const strikes = run.strikes + 1;
+      return { run: {...run, strikes, state: strikes === 3 ? 'returned' : 'running'}, result: 'miss' };
+    }
+    const current = run.current + 1;
+    return {
+      run: { ...run, current, points: run.points + points, perfect: run.perfect + Number(points === 3),
+        stamps: [...run.stamps, points], state: current === route.gates.length ? 'delivered' : 'running' },
+      result: points === 3 ? 'perfect' : 'hit',
+    };
+  }
+
+  const api = { routes, heading, separation, stamp, start, send };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.Postwheel = api;
+})(globalThis);
+</script>
+<script>
+(() => {
+  const {routes,start,send,heading} = Postwheel;
+  const $ = id => document.getElementById(id);
+  const canvas = $('wheel'), ctx = canvas.getContext('2d');
+  const face = document.createElement('canvas');face.width = canvas.width;face.height = canvas.height;
+  const savedFace = face.getContext('2d');let cachedGate = null;
+  const gold = '#ffbd63', mint = '#77e7bd', cream = '#ffedc5', ink = '#1a3340';
+  const circle = Math.PI * 2, rad = t => (t-.25)*circle;
+  let route = 0, run, origin = 0, pausedAt = null;
+  let history = {};
+  try {const value=JSON.parse(localStorage.getItem('postwheel.best.v1')); if(value&&typeof value==='object') history=value;}catch(_){}
+
+  function stroke(x,y,r,a,b,width,color){ctx.beginPath();ctx.arc(x,y,r,a,b);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();}
+  function point(a,r){return [280+Math.cos(a)*r,280+Math.sin(a)*r];}
+  function line(a,b,width,color){ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();}
+  function fillCircle(x,y,r,color){ctx.beginPath();ctx.arc(x,y,r,0,circle);ctx.fillStyle=color;ctx.fill();}
+  function paintFace(gate){
+    const dial=ctx.createLinearGradient(0,0,520,560);dial.addColorStop(0,'#356075');dial.addColorStop(1,'#172e40');
+    ctx.fillStyle=dial;ctx.fillRect(0,0,560,560);
+    ctx.save();ctx.globalAlpha=.13;for(let i=-550;i<600;i+=42)line([i,0],[i+560,560],1,'#c2d9d0');ctx.restore();
+    for(const [x,y] of [[23,23],[537,23],[23,537],[537,537]]){fillCircle(x,y,5,'#77939a');line([x-3,y+1],[x+3,y-1],1.5,ink);}
+    fillCircle(280,287,239,'#132b37');fillCircle(280,280,239,'#ac9680');fillCircle(280,280,234,'#ddd5b5');
+    fillCircle(280,280,224,'#203c46');fillCircle(280,280,200,'#284c56');stroke(280,280,169,0,circle,1,'#759298');
+    for(let i=0;i<60;i++){const a=rad(i/60);line(point(a,i%5===0?191:202),point(a,211),i%5===0?3.5:1.5,i%5===0?cream:'#88a5a6');}
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 17px Arial';ctx.fillStyle='#d7e0c9';
+    for(let i=0;i<12;i++){let [x,y]=point(rad(i/12),179);ctx.fillText(String(i||12),x,y);}
+    const a=rad(gate.center-gate.half),b=rad(gate.center+gate.half);stroke(280,280,151,a,b,33,mint);
+    for(let n=0;n<=10;n++){let t=a+(b-a)*n/10;line(point(t,136),point(t+.016,165),1.5,'#2b7265');}
+    const mid=rad(gate.center);stroke(280,280,150,mid-gate.half*circle*.34,mid+gate.half*circle*.34,7,cream);
+    ctx.fillStyle='#b7cbc5';ctx.font='bold 12px Arial';ctx.fillText('PARCEL POST',280,350);
+    savedFace.drawImage(canvas,0,0);cachedGate=gate;
+  }
+  function draw(time){
+    const gate=routes[route].gates[Math.min(run.current,routes[route].gates.length-1)];
+    const angle=rad(heading(gate,Math.max(0,((pausedAt??time)-origin)/1000),run.practice));
+    if(cachedGate!==gate)paintFace(gate);else ctx.drawImage(face,0,0);
+    ctx.save();ctx.translate(280,280);ctx.rotate(angle);ctx.shadowOffsetY=3;ctx.shadowBlur=3;ctx.shadowColor='#132734';ctx.fillStyle=gold;ctx.beginPath();ctx.moveTo(166,0);ctx.lineTo(128,-6);ctx.lineTo(-36,-4);ctx.lineTo(-36,4);ctx.lineTo(128,6);ctx.closePath();ctx.fill();ctx.restore();
+    fillCircle(280,280,16,'#17333d');fillCircle(280,280,11,gold);fillCircle(280,280,4,'#845633');
+    if(run.state==='delivered'||run.state==='returned'||pausedAt!==null){
+      const label=pausedAt!==null?'PAUSED':run.state==='delivered'?'DELIVERED':'RETURNED';
+      ctx.fillStyle=ink;ctx.fillRect(155,377,250,42);ctx.fillStyle=label==='RETURNED'?'#ffa982':mint;ctx.font='bold 21px Arial';ctx.fillText(label,280,399);
+    }
+  }
+  function refresh(){
+    const entry=routes[route];$('routeid').textContent='Route '+String(route+1).padStart(2,'0')+' / 08';$('routename').textContent=entry.name;
+    $('meter').textContent=run.current+' / '+entry.gates.length+' parcels delivered';$('points').textContent=run.points;$('misses').textContent=run.strikes+' / 3';
+    $('strip').replaceChildren(...entry.gates.map((_,i)=>{const box=document.createElement('span');box.className='box '+(run.stamps[i]===3?'perfect':run.stamps[i]===1?'hit':i===run.current?'now':'');return box}));
+    $('action').textContent=pausedAt!==null?'Resume':({ready:'Start route',running:'Stamp',returned:'Try route again',delivered:route===routes.length-1?'Replay last route':'Next route'})[run.state];
+    $('pause').disabled=run.state!=='running';$('pause').textContent=pausedAt===null?'Pause':'Resume';$('practice').disabled=run.state==='running';
+    const best=history[route];$('record').textContent=Number.isInteger(best)?'Personal best: '+best+' / '+entry.gates.length*3+' postage.':'Standard routes keep a personal best on this device.';
+    draw(performance.now());
+  }
+  function select(n){route=n;$('route').value=n;run=start(n,$('practice').checked);run.state='ready';origin=performance.now();pausedAt=null;$('feedback').textContent='';refresh();}
+  function begin(){run=start(route,$('practice').checked);origin=performance.now();pausedAt=null;$('feedback').textContent='Look for the striped slot.';refresh();}
+  function toggle(){if(run.state!=='running')return;const now=performance.now();if(pausedAt===null)pausedAt=now;else {origin+=now-pausedAt;pausedAt=null;}refresh();}
+  function act(){
+    if(pausedAt!==null){toggle();return;}
+    if(run.state==='ready'||run.state==='returned'){begin();return;}
+    if(run.state==='delivered'){if(route<routes.length-1)select(route+1);begin();return;}
+    const now=performance.now();const gate=routes[route].gates[run.current];const result=send(run,heading(gate,(now-origin)/1000,run.practice));run=result.run;
+    if(result.result==='miss'){$('feedback').textContent=run.state==='returned'?'Route returned. Try the same stops again.':'Missed the slot. Wait for another pass.';}
+    else {origin=now;$('feedback').textContent=result.result==='perfect'?'Centered. Three postage points.':'Delivered. One postage point.';}
+    if(run.state==='delivered'){
+      const note=route===routes.length-1?'Final collection complete. ':'';
+      $('feedback').textContent=note+run.perfect+' centered of '+run.current+'. '+run.points+' postage.';
+      if(!run.practice&&(!Number.isInteger(history[route])||run.points>history[route])){history[route]=run.points;try{localStorage.setItem('postwheel.best.v1',JSON.stringify(history));}catch(_){}}
+    }
+    refresh();
+  }
+  routes.forEach((r,i)=>{const o=document.createElement('option');o.value=i;o.textContent=(i+1)+'. '+r.name;$('route').append(o)});
+  $('route').onchange=()=>select(Number($('route').value));$('practice').onchange=()=>select(route);$('action').onclick=act;$('retry').onclick=()=>select(route);$('pause').onclick=toggle;
+  document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!['SELECT','INPUT'].includes(e.target.tagName)&&(!e.target.closest('button')||e.target.id==='action')){e.preventDefault();act();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&run.state==='running'&&pausedAt===null)toggle()});
+  function frame(time){if(run.state==='running'&&pausedAt===null)draw(time);requestAnimationFrame(frame);}
+  select(0);requestAnimationFrame(frame);
+})();
+</script></body></html>
